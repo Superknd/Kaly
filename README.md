@@ -16,7 +16,7 @@ Ouvrir ensuite `http://localhost:4200`.
 
 ## Application Android hors connexion
 
-Le projet Android Capacitor embarque le frontend et ses ressources (OCR, OpenCV et PDF) dans l’APK. L’application utilise l’espace local du téléphone hors connexion. La connexion à un compte et les fonctions qui dépendent de l’API ne sont pas configurées pour l’APK, car aucune URL de serveur mobile n’a été fournie.
+Le projet Android Capacitor embarque le frontend et ses ressources (OCR, OpenCV et PDF) dans l’APK. L’application fonctionne hors connexion dans un espace local au téléphone : elle n’affiche pas de connexion ni de création de compte, et les documents restent dans le stockage local. Le partage utilise la feuille de partage Android; les fichiers exportés sont enregistrés dans `Téléchargements/Kaly` (Android 10 et versions ultérieures).
 
 Prérequis : Node.js 24 LTS, JDK 21 et Android SDK avec la plateforme API 37 (l’APK fonctionne sur Android 8/API 26 et versions ultérieures), installé via Android Studio ou les outils en ligne de commande. Depuis la racine du dépôt :
 
@@ -36,8 +36,8 @@ Le téléchargement public et le code source sont disponibles sur [GitHub](https
 ## Fonctions implémentées
 
 - Tableau de bord Kaly et navigation responsive.
-- Bibliothèque persistée dans IndexedDB hors connexion ou dans l’espace serveur après connexion, avec recherche, filtres, aperçu, téléchargement et suppression.
-- Inscription et connexion, puis consultation et organisation des documents personnels via l’API.
+- Bibliothèque persistée dans IndexedDB hors connexion ou dans l’espace serveur après connexion sur le web, avec recherche, filtres, aperçu, téléchargement et suppression.
+- Inscription et connexion sur le web, puis consultation et organisation des documents personnels via l’API.
 - Création, renommage, suppression et filtrage par dossiers; déplacer un document n’en modifie pas le contenu.
 - Import de PDF et d’images.
 - Fusion de plusieurs PDF et images JPEG/PNG en un PDF, avec choix de l’ordre.
@@ -48,7 +48,7 @@ Le téléchargement public et le code source sont disponibles sur [GitHub](https
 - Boîtes de dialogue accessibles pour les actions sensibles, texture de grain discrète sur l’interface et onglet de soutien communautaire.
 - Contrôle des types, limite de 50 Mo par fichier et de 100 Mo par lot dans les outils.
 
-Les outils PDF traitent les fichiers dans le navigateur. Les documents créés ou importés sont enregistrés dans l’espace actif (IndexedDB ou API selon la session). La compression rasterise les pages et ne conserve pas le texte sélectionnable.
+Les outils PDF traitent les fichiers dans le navigateur. Les documents créés ou importés sont enregistrés dans l’espace actif (IndexedDB ou API selon la session web); dans l’application Android, ils restent exclusivement sur l’appareil. La compression rasterise les pages et ne conserve pas le texte sélectionnable.
 
 ## API backend
 
@@ -84,7 +84,7 @@ Les endpoints et leurs formats JSON restent compatibles avec Angular :
 - `GET /api/admin/stats`, `GET /api/admin/users/{id}/activity`, `PATCH /api/admin/users/{id}/role` et `POST /api/admin/users/{id}/password-reset` (rôle ADMIN).
 - `POST /api/pdf/merge` (JWT requis).
 
-Le formulaire d’inscription est accessible depuis le bouton « Créer un compte » dans l’en-tête ou directement via `/?auth=register`.
+Le formulaire d’inscription est accessible sur le web depuis le bouton « Créer un compte » dans l’en-tête ou directement via `/?auth=register`. L’application Android fonctionne sans compte et ignore ces routes d’authentification.
 
 Les routes privées nécessitent `Authorization: Bearer TOKEN_JWT`. Les identifiants, rôles, noms de colonnes et données historiques Flyway sont conservés; la migration Laravel ne recrée pas les tables Kaly déjà présentes. Pour réutiliser les fichiers existants, configure `KALY_STORAGE_DIR` sur le même répertoire de stockage. Les mots de passe BCrypt et les JWT émis par l’ancien backend restent compatibles si le secret JWT n’est pas changé.
 

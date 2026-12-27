@@ -1,12 +1,19 @@
 import { TestBed } from '@angular/core/testing';
 import { afterEach } from 'vitest';
 import { vi } from 'vitest';
+vi.mock('@capacitor/share', () => ({
+  Share: { share: vi.fn().mockResolvedValue({ activityType: 'test' }) }
+}));
+import { Capacitor } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import { AdminService, AdminStats, ManagedUser } from './admin.service';
 import { AuthService } from './auth.service';
 import { App } from './app';
+import { PdfTools } from './pdf-tools';
 
 describe('App', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     const url = new URL(location.href);
     url.searchParams.delete('auth');
     history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
@@ -52,6 +59,100 @@ describe('App', () => {
     expect(authorLink.href).toBe('https://github.com/Superknd');
     const apkLink = fixture.nativeElement.querySelector('a[href$="Kaly-Android-Offline.apk"]') as HTMLAnchorElement | null;
     expect(apkLink?.textContent).toContain('Télécharger l’application Android');
+  });
+
+  it('should keep the Android app local and clear saved account sessions', async () => {
+    const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+    sessionStorage.setItem('kaly.access-token', 'saved-token');
+    sessionStorage.setItem('kaly.user', JSON.stringify({
+      id: 'saved-user',
+      displayName: 'Saved User',
+      email: 'saved@example.test',
+      role: 'USER'
+    }));
+    const auth = TestBed.inject(AuthService);
+    const refreshUser = vi.spyOn(auth, 'refreshUser');
+    history.replaceState(history.state, '', `${location.pathname}?auth=register`);
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(auth.token()).toBeNull();
+    expect(sessionStorage.getItem('kaly.access-token')).toBeNull();
+    expect(refreshUser).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.activeView()).toBe('home');
+    expect(fixture.nativeElement.querySelector('.auth-page')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.auth-register-link')).toBeNull();
+    expect(new URLSearchParams(location.search).has('auth')).toBe(false);
+
+    fixture.componentInstance.openAuth('register');
+    expect(fixture.componentInstance.activeView()).toBe('home');
+    fixture.destroy();
+    platform.mockRestore();
+  });
+
+  it('should render Android PDF previews as navigable local pages', async () => {
+    const pdfTools = TestBed.inject(PdfTools);
+    const pageCount = vi.spyOn(pdfTools, 'pageCount').mockResolvedValue(3);
+    const renderPdfPages = vi.spyOn(pdfTools, 'renderPdfPages').mockImplementation(async (_file, range) => {
+      const pageNumber = Number(range);
+      return [{ pageNumber, previewUrl: `data:image/jpeg;base64,page-${pageNumber}`, rotation: 0 }];
+    });
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    const file = new Blob(['local PDF'], { type: 'application/pdf' });
+    app.documents.set([{
+      id: 'local-pdf',
+      name: 'local.pdf',
+      file,
+      kind: 'pdf',
+      addedAt: Date.now(),
+      createdHere: false,
+      previewUrl: 'blob:document-preview'
+    }]);
+
+    app.previewDocument(app.documents()[0]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(pageCount).toHaveBeenCalledWith(file);
+    expect(fixture.nativeElement.querySelector('.preview-body iframe')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.pdf-page-preview')?.getAttribute('alt')).toBe('Page 1 sur 3');
+    expect(fixture.nativeElement.querySelector('.preview-pagination')?.textContent).toContain('Page 1 / 3');
+
+    await app.showPreviewPage(2);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(renderPdfPages).toHaveBeenLastCalledWith(file, '2');
+    expect(fixture.nativeElement.querySelector('.pdf-page-preview')?.getAttribute('alt')).toBe('Page 2 sur 3');
+
+    renderPdfPages.mockRejectedValueOnce(new Error('Page illisible.'));
+    await app.showPreviewPage(3);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.preview-error')?.textContent).toContain('Page illisible.');
+    fixture.destroy();
+  });
+
+  it('should use the Android share sheet with the public Kaly link', async () => {
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const share = vi.mocked(Share.share);
+    share.mockClear();
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+
+    await fixture.componentInstance.shareKaly();
+
+    expect(share).toHaveBeenCalledWith(expect.objectContaining({
+      url: 'https://github.com/Superknd/Kaly/releases/latest',
+      dialogTitle: 'Partager Kaly'
+    }));
+    fixture.destroy();
   });
 
   it('should reveal and hide the password on the login form', async () => {

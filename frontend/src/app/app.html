@@ -65,6 +65,12 @@
           <span class="profile-copy"><strong>{{ authUser()?.displayName }}</strong><small>Déconnexion</small></span>
           <svg lucideLogOut />
         </button>
+      } @else if (isAndroidApp) {
+        <div class="profile-button local-profile" aria-label="Espace local hors connexion">
+          <span class="avatar">K</span>
+          <span class="profile-copy"><strong>Mon espace local</strong><small>Disponible hors connexion</small></span>
+          <svg lucideShieldCheck />
+        </div>
       } @else {
         <button class="profile-button" type="button" (click)="openAuth('login')">
           <span class="avatar">K</span>
@@ -118,7 +124,7 @@
           <button class="avatar top-avatar" type="button" (click)="logout()" [attr.aria-label]="'Déconnexion de ' + authUser()?.displayName">
             {{ authUser()?.displayName?.charAt(0)?.toUpperCase() || 'K' }}
           </button>
-        } @else {
+        } @else if (!isAndroidApp) {
           <button class="text-button auth-top-button" type="button" (click)="openAuth('login')"><svg lucideLogIn /> Connexion</button>
           <a class="button button-primary auth-register-link" href="?auth=register" (click)="openAuth('register', $event)">
             <svg lucideUserPlus /> Créer un compte
@@ -135,7 +141,7 @@
         </div>
       }
 
-      @if (activeView() === 'auth') {
+      @if (activeView() === 'auth' && !isAndroidApp) {
         <section class="auth-page">
           <div class="auth-card">
             <span class="auth-mark"><svg lucideUserRound /></span>
@@ -494,7 +500,7 @@
 
       @if (activeView() === 'library') {
         <section class="page-heading">
-          <div><p class="eyebrow">VOTRE ESPACE</p><h1>Mes documents</h1><p class="subheading">{{ isAuthenticated() ? 'Vos documents sont stockés dans votre espace personnel.' : 'Vos fichiers sont conservés dans le stockage local de ce navigateur.' }}</p></div>
+          <div><p class="eyebrow">VOTRE ESPACE</p><h1>Mes documents</h1><p class="subheading">{{ isAuthenticated() ? 'Vos documents sont stockés dans votre espace personnel.' : isAndroidApp ? 'Vos fichiers restent sur ce téléphone et sont accessibles hors connexion.' : 'Vos fichiers sont conservés dans le stockage local de ce navigateur.' }}</p></div>
           <label class="button button-primary upload-button"><svg lucideUpload /> Importer des fichiers<input type="file" accept=".pdf,image/png,image/jpeg,image/webp" multiple (change)="onLibraryFiles($event)" /></label>
         </section>
         <section class="folder-toolbar" aria-label="Gestion des dossiers">
@@ -540,9 +546,11 @@
                 <div class="document-meta">
                   <span class="file-icon" [class.image-file]="doc.kind === 'image'"><svg lucideFileText /></span>
                   <div class="document-name"><strong [title]="doc.name">{{ doc.name }}</strong><small>{{ formatBytes(doc.file.size) }} · {{ doc.addedAt | date:'d MMM yyyy' }}</small></div>
-                  <button class="icon-button" type="button" (click)="downloadDocument(doc)" [attr.aria-label]="'Télécharger ' + doc.name"><svg lucideDownload /></button>
-                  <button class="icon-button" type="button" (click)="renameDocument(doc)" [attr.aria-label]="'Renommer ' + doc.name"><svg lucidePencil /></button>
-                  <button class="icon-button danger-hover" type="button" (click)="removeDocument(doc)" [attr.aria-label]="'Supprimer ' + doc.name"><svg lucideTrash2 /></button>
+                  <div class="document-actions">
+                    <button class="icon-button" type="button" (click)="downloadDocument(doc)" [attr.aria-label]="'Télécharger ' + doc.name"><svg lucideDownload /></button>
+                    <button class="icon-button" type="button" (click)="renameDocument(doc)" [attr.aria-label]="'Renommer ' + doc.name"><svg lucidePencil /></button>
+                    <button class="icon-button danger-hover" type="button" (click)="removeDocument(doc)" [attr.aria-label]="'Supprimer ' + doc.name"><svg lucideTrash2 /></button>
+                  </div>
                 </div>
                 @if (folders().length > 0) {
                   <label class="document-folder">Dossier
@@ -802,9 +810,28 @@
       <header class="preview-header"><div><span class="file-icon"><svg lucideFileText /></span><span><strong>{{ doc.name }}</strong><small>{{ formatBytes(doc.file.size) }}</small></span></div><button class="icon-button" type="button" (click)="closePreview()" aria-label="Fermer l’aperçu"><svg lucideX /></button></header>
       <div class="preview-body">
         @if (doc.kind === 'image') { <img [src]="doc.previewUrl" [alt]="doc.name" /> }
-        @else { <iframe [src]="safePreviewUrl()" [title]="'Aperçu de ' + doc.name"></iframe> }
+        @else if (pdfPreviewLoading()) {
+          <div class="preview-loading" role="status"><span class="spinner"></span><span>Préparation de l’aperçu…</span></div>
+        } @else if (pdfPreviewError()) {
+          <p class="preview-error" role="alert">{{ pdfPreviewError() }}</p>
+        } @else if (pdfPreviewImage()) {
+          <img class="pdf-page-preview" [src]="pdfPreviewImage()" [alt]="'Page ' + pdfPreviewPage() + ' sur ' + pdfPreviewPageCount()" />
+        } @else {
+          <p class="preview-error">Cet aperçu n’est pas disponible.</p>
+        }
       </div>
-      <footer class="preview-footer"><span>Aperçu local</span><button class="button button-secondary" type="button" (click)="downloadDocument(doc)"><svg lucideDownload /> Télécharger</button></footer>
+      <footer class="preview-footer">
+        @if (doc.kind === 'pdf' && pdfPreviewPageCount() > 0) {
+          <div class="preview-pagination" aria-label="Navigation entre les pages">
+            <button class="icon-button" type="button" (click)="showPreviewPage(pdfPreviewPage() - 1)" [disabled]="pdfPreviewLoading() || pdfPreviewPage() <= 1" aria-label="Page précédente"><svg lucideArrowLeft /></button>
+            <span>Page {{ pdfPreviewPage() }} / {{ pdfPreviewPageCount() }}</span>
+            <button class="icon-button" type="button" (click)="showPreviewPage(pdfPreviewPage() + 1)" [disabled]="pdfPreviewLoading() || pdfPreviewPage() >= pdfPreviewPageCount()" aria-label="Page suivante"><svg lucideArrowRight /></button>
+          </div>
+        } @else {
+          <span>Aperçu local</span>
+        }
+        <button class="button button-secondary" type="button" (click)="downloadDocument(doc)"><svg lucideDownload /> Télécharger</button>
+      </footer>
     </section>
   </div>
 }

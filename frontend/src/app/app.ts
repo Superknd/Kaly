@@ -1,8 +1,8 @@
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, effect, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, Plugin, registerPlugin } from '@capacitor/core';
+import { Share } from '@capacitor/share';
 import {
   LucideArrowLeft, LucideArrowRight, LucideArrowUpRight, LucideCamera, LucideChevronRight,
   LucideCombine, LucideDownload, LucideFileImage, LucideFiles, LucideFileText, LucideFolder,
@@ -42,10 +42,20 @@ interface ScanPage {
   rotation: number;
 }
 
+interface KalyDownloadsPlugin extends Plugin {
+  beginSave(options: { name: string; mimeType: string }): Promise<{ id: string }>;
+  writeChunk(options: { id: string; data: string }): Promise<void>;
+  finishSave(options: { id: string }): Promise<void>;
+  cancelSave(options: { id: string }): Promise<void>;
+}
+
 const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const MAX_BATCH_SIZE = 100 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 const ACCEPTED_TYPES = new Set(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
+const KALY_PUBLIC_URL = 'https://github.com/Superknd/Kaly/releases/latest';
+const ANDROID_DOWNLOAD_CHUNK_SIZE = 256 * 1024;
+const KalyDownloads = registerPlugin<KalyDownloadsPlugin>('KalyDownloads');
 
 @Component({
   selector: 'app-root',
@@ -68,13 +78,14 @@ export class App implements OnDestroy {
   private readonly admin = inject(AdminService);
   private readonly notificationsApi = inject(NotificationsService);
   private readonly auth = inject(AuthService);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly destroyRef = inject(DestroyRef);
+  private previewRequest = 0;
   private cameraStream?: MediaStream;
   private handledExpiration = 0;
   private dialogResolver: ((value: string | boolean | null) => void) | null = null;
 
   readonly activeView = signal<ViewKey>('home');
+  readonly isAndroidApp = Capacitor.getPlatform() === 'android';
   readonly menuOpen = signal(false);
   readonly notificationsOpen = signal(false);
   readonly notifications = signal<UserNotification[]>([]);
@@ -105,6 +116,11 @@ export class App implements OnDestroy {
   readonly folders = signal<StoredFolder[]>([]);
   readonly folderFilter = signal('all');
   readonly selectedDocument = signal<KalyDocument | null>(null);
+  readonly pdfPreviewImage = signal<string | null>(null);
+  readonly pdfPreviewError = signal<string | null>(null);
+  readonly pdfPreviewPage = signal(1);
+  readonly pdfPreviewPageCount = signal(0);
+  readonly pdfPreviewLoading = signal(false);
   readonly searchTerm = signal('');
   readonly libraryFilter = signal<'all' | DocumentKind>('all');
   readonly mergeFiles = signal<File[]>([]);
@@ -169,7 +185,10 @@ export class App implements OnDestroy {
   constructor() {
     const query = new URLSearchParams(location.search);
     const resetToken = query.get('resetToken');
-    if (resetToken) {
+    if (this.isAndroidApp) {
+      this.auth.logout();
+      if (query.has('resetToken') || query.has('auth')) history.replaceState(null, '', location.pathname);
+    } else if (resetToken) {
       this.resetToken.set(resetToken);
       this.authMode.set('reset');
       this.activeView.set('auth');
@@ -213,6 +232,7 @@ export class App implements OnDestroy {
     void this.initializeWorkspace();
     this.destroyRef.onDestroy(() => {
       this.stopCamera();
+      this.closePreview();
       this.revokeDocumentUrls();
       this.scanPages().forEach(page => URL.revokeObjectURL(page.url));
     });
@@ -220,6 +240,10 @@ export class App implements OnDestroy {
 
   navigate(view: ViewKey, event?: Event): void {
     event?.preventDefault();
+    if (view === 'auth' && this.isAndroidApp) {
+      this.showNotice('Kaly fonctionne hors connexion et ne nécessite aucun compte.');
+      return;
+    }
     if (this.activeView() === 'scanner' && view !== 'scanner') this.stopCamera();
     if (view === 'admin' && this.authUser()?.role !== 'ADMIN') {
       this.showNotice('Cette page est réservée aux administrateurs.', true);
@@ -381,14 +405,17 @@ export class App implements OnDestroy {
     if (!file) return;
     await this.runBusy(async () => {
       const parts = await this.pdfTools.split(file, this.splitRanges());
+      let savedTo: string | null = null;
       for (const part of parts) {
         const name = `${this.baseName(file.name)}-${part.name}`;
         const saved = await this.addDocument(part.blob, name, true);
         if (!saved) throw new Error(`Impossible d’enregistrer « ${name} ».`);
-        this.downloadDocument(saved);
+        savedTo = await this.downloadBlob(saved.file, saved.name);
       }
       this.operationsCount.update(count => count + parts.length);
-      this.showNotice(`${parts.length} fichiers ont été créés et téléchargés.`);
+      this.showNotice(savedTo
+        ? `${parts.length} fichiers ont été créés et enregistrés dans ${savedTo}.`
+        : `${parts.length} fichiers ont été créés et téléchargés.`);
     });
   }
 
@@ -478,10 +505,16 @@ export class App implements OnDestroy {
     });
   }
 
-  downloadOcrText(): void {
+  async downloadOcrText(): Promise<void> {
     const text = this.ocrText();
     if (!text) return;
-    this.downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${this.baseName(this.ocrFile()?.name ?? 'document')}-ocr.txt`);
+    const name = `${this.baseName(this.ocrFile()?.name ?? 'document')}-ocr.txt`;
+    try {
+      const savedTo = await this.downloadBlob(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
+      this.showNotice(savedTo ? `${name} a été enregistré dans ${savedTo}.` : `${name} est en cours de téléchargement.`);
+    } catch (error) {
+      this.showNotice(this.errorMessage(error, 'Le texte OCR n’a pas pu être téléchargé.'), true);
+    }
   }
 
   async startCamera(): Promise<void> {
@@ -613,20 +646,34 @@ export class App implements OnDestroy {
   }
 
   previewDocument(document: KalyDocument): void {
+    this.closePreview();
     this.selectedDocument.set(document);
+    if (document.kind === 'pdf') void this.loadPdfPreview(document);
   }
 
-  safePreviewUrl(): SafeResourceUrl | null {
+  async showPreviewPage(page: number): Promise<void> {
     const document = this.selectedDocument();
-    return document ? this.sanitizer.bypassSecurityTrustResourceUrl(document.previewUrl) : null;
+    if (!document || document.kind !== 'pdf' || this.pdfPreviewLoading()) return;
+    if (page < 1 || page > this.pdfPreviewPageCount()) return;
+    await this.renderPdfPreviewPage(document, page);
   }
 
   closePreview(): void {
+    this.previewRequest++;
     this.selectedDocument.set(null);
+    this.pdfPreviewImage.set(null);
+    this.pdfPreviewError.set(null);
+    this.pdfPreviewPage.set(1);
+    this.pdfPreviewPageCount.set(0);
+    this.pdfPreviewLoading.set(false);
   }
 
   openAuth(mode: AuthMode = 'login', event?: Event): void {
     event?.preventDefault();
+    if (this.isAndroidApp) {
+      this.showNotice('Kaly fonctionne hors connexion et ne nécessite aucun compte.');
+      return;
+    }
     this.setAuthMode(mode);
     this.navigate('auth');
   }
@@ -638,6 +685,10 @@ export class App implements OnDestroy {
 
   async submitAuth(event: SubmitEvent): Promise<void> {
     event.preventDefault();
+    if (this.isAndroidApp) {
+      this.showNotice('La connexion et la création de compte ne sont pas disponibles dans l’application hors connexion.', true);
+      return;
+    }
     const form = event.currentTarget as HTMLFormElement;
     const values = new FormData(form);
     const email = String(values.get('email') ?? '').trim();
@@ -868,8 +919,13 @@ export class App implements OnDestroy {
     return new Date(`${date}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
   }
 
-  downloadDocument(document: KalyDocument): void {
-    this.downloadBlob(document.file, document.name);
+  async downloadDocument(document: KalyDocument): Promise<void> {
+    try {
+      const savedTo = await this.downloadBlob(document.file, document.name);
+      this.showNotice(savedTo ? `${document.name} a été enregistré dans ${savedTo}.` : `${document.name} est en cours de téléchargement.`);
+    } catch (error) {
+      this.showNotice(this.errorMessage(error, `« ${document.name} » n’a pas pu être téléchargé.`), true);
+    }
   }
 
   async renameDocument(document: KalyDocument): Promise<void> {
@@ -1000,9 +1056,15 @@ export class App implements OnDestroy {
   }
 
   async shareKaly(): Promise<void> {
-    const shareData = { title: 'Kaly', text: 'Découvrez Kaly, votre espace gratuit pour organiser et préparer vos documents.', url: location.origin };
+    const shareData = {
+      title: 'Kaly',
+      text: 'Découvrez Kaly, votre espace gratuit pour organiser et préparer vos documents.',
+      url: KALY_PUBLIC_URL
+    };
     try {
-      if (navigator.share) {
+      if (Capacitor.isNativePlatform()) {
+        await Share.share({ ...shareData, dialogTitle: 'Partager Kaly' });
+      } else if (navigator.share) {
         await navigator.share(shareData);
       } else {
         await navigator.clipboard.writeText(shareData.url);
@@ -1040,7 +1102,7 @@ export class App implements OnDestroy {
   }
 
   private async initializeWorkspace(): Promise<void> {
-    if (this.auth.token()) {
+    if (!this.isAndroidApp && this.auth.token()) {
       try {
         await this.auth.refreshUser();
       } catch (error) {
@@ -1150,9 +1212,9 @@ export class App implements OnDestroy {
     const name = `${this.baseName(requestedName) || 'document-kaly'}.pdf`;
     const saved = await this.addDocument(blob, name, true);
     if (!saved) throw new Error('Le document PDF n’a pas pu être enregistré.');
-    this.downloadDocument(saved);
+    const savedTo = await this.downloadBlob(saved.file, saved.name);
     this.operationsCount.update(count => count + 1);
-    this.showNotice(`${name} a été créé et téléchargé.`);
+    this.showNotice(savedTo ? `${name} a été créé et enregistré dans ${savedTo}.` : `${name} a été créé et téléchargé.`);
   }
 
   private addMergeFiles(files: File[]): void {
@@ -1272,13 +1334,75 @@ export class App implements OnDestroy {
     return name.trim().replace(/\.pdf$/i, '').replace(/[<>:"/\\|?*\u0000-\u001F]/g, '-').slice(0, 100);
   }
 
-  private downloadBlob(blob: Blob, name: string): void {
+  private async loadPdfPreview(document: KalyDocument): Promise<void> {
+    const request = this.previewRequest;
+    this.pdfPreviewError.set(null);
+    this.pdfPreviewLoading.set(true);
+    try {
+      const pageCount = await this.pdfTools.pageCount(document.file);
+      if (request !== this.previewRequest || this.selectedDocument()?.id !== document.id) return;
+      if (pageCount < 1) throw new Error('Ce PDF ne contient aucune page à afficher.');
+      this.pdfPreviewPageCount.set(pageCount);
+      await this.renderPdfPreviewPage(document, 1);
+    } catch (error) {
+      if (request !== this.previewRequest || this.selectedDocument()?.id !== document.id) return;
+      const message = this.errorMessage(error, 'L’aperçu de ce PDF n’a pas pu être affiché.');
+      this.pdfPreviewError.set(message);
+      this.showNotice(message, true);
+    } finally {
+      if (request === this.previewRequest) this.pdfPreviewLoading.set(false);
+    }
+  }
+
+  private async renderPdfPreviewPage(document: KalyDocument, page: number): Promise<void> {
+    const request = ++this.previewRequest;
+    this.pdfPreviewError.set(null);
+    this.pdfPreviewLoading.set(true);
+    try {
+      const previews = await this.pdfTools.renderPdfPages(document.file, String(page));
+      if (request !== this.previewRequest || this.selectedDocument()?.id !== document.id) return;
+      const preview = previews[0];
+      if (!preview) throw new Error('La page demandée n’a pas pu être affichée.');
+      this.pdfPreviewImage.set(preview.previewUrl);
+      this.pdfPreviewPage.set(preview.pageNumber);
+    } catch (error) {
+      if (request === this.previewRequest && this.selectedDocument()?.id === document.id) {
+        const message = this.errorMessage(error, 'L’aperçu de cette page n’a pas pu être affiché.');
+        this.pdfPreviewError.set(message);
+        this.showNotice(message, true);
+      }
+    } finally {
+      if (request === this.previewRequest) this.pdfPreviewLoading.set(false);
+    }
+  }
+
+  private async downloadBlob(blob: Blob, name: string): Promise<string | null> {
+    if (this.isAndroidApp) {
+      const { id } = await KalyDownloads.beginSave({ name, mimeType: blob.type || 'application/octet-stream' });
+      try {
+        for (let offset = 0; offset < blob.size; offset += ANDROID_DOWNLOAD_CHUNK_SIZE) {
+          const bytes = new Uint8Array(await blob.slice(offset, offset + ANDROID_DOWNLOAD_CHUNK_SIZE).arrayBuffer());
+          let binary = '';
+          for (let index = 0; index < bytes.length; index += 0x8000) {
+            binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          }
+          await KalyDownloads.writeChunk({ id, data: btoa(binary) });
+        }
+        await KalyDownloads.finishSave({ id });
+      } catch (error) {
+        await KalyDownloads.cancelSave({ id });
+        throw error;
+      }
+      return 'Téléchargements/Kaly';
+    }
+
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
     anchor.download = name;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return null;
   }
 
   private revokeDocumentUrls(): void {

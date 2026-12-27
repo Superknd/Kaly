@@ -656,6 +656,15 @@ body::after {
   .support-grid {
     grid-template-columns: 1fr;
   }
+
+  .support-card {
+    padding: 20px;
+  }
+
+  .support-actions .button {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
