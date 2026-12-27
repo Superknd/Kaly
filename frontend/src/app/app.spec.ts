@@ -47,6 +47,11 @@ describe('App', () => {
 
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('Soutenir Kaly');
     expect(fixture.nativeElement.textContent).toContain('Kaly restera gratuite');
+    const authorLink = fixture.nativeElement.querySelector('.support-promise a') as HTMLAnchorElement;
+    expect(authorLink.textContent).toContain('Hamady Kinda');
+    expect(authorLink.href).toBe('https://github.com/Superknd');
+    const apkLink = fixture.nativeElement.querySelector('a[href$="Kaly-Android-Offline.apk"]') as HTMLAnchorElement | null;
+    expect(apkLink?.textContent).toContain('Télécharger l’application Android');
   });
 
   it('should reveal and hide the password on the login form', async () => {

@@ -231,9 +231,18 @@
             <span class="support-icon support-icon-soft"><svg lucideArrowUpRight /></span>
             <h2>Faire connaître Kaly</h2>
             <p>Vous pouvez aussi aider gratuitement en partageant Kaly avec une personne qui pourrait en avoir besoin.</p>
-            <button class="button button-secondary" type="button" (click)="shareKaly()">Partager Kaly <svg lucideArrowUpRight /></button>
+            <div class="support-actions">
+              <button class="button button-secondary" type="button" (click)="shareKaly()">Partager Kaly <svg lucideArrowUpRight /></button>
+              <a class="button button-secondary" href="https://github.com/Superknd/Kaly/releases/latest/download/Kaly-Android-Offline.apk" target="_blank" rel="noopener noreferrer">
+                Télécharger l’application Android <svg lucideDownload />
+              </a>
+              <a class="button button-secondary" href="https://github.com/Superknd/Kaly" target="_blank" rel="noopener noreferrer">
+                Code source sur GitHub <svg lucideExternalLink />
+              </a>
+            </div>
           </article>
         </section>
+        <p class="support-promise support-author">Kaly a été créé par <a href="https://github.com/Superknd" target="_blank" rel="noopener noreferrer">Hamady Kinda <svg lucideExternalLink /></a>.</p>
         <p class="support-promise"><svg lucideShieldCheck /> Aucun document ni donnée personnelle n’est vendu. Les dons restent entièrement facultatifs.</p>
       }
 

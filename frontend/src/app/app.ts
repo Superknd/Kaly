@@ -2,6 +2,7 @@ import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, DestroyRef, effect, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { Capacitor } from '@capacitor/core';
 import {
   LucideArrowLeft, LucideArrowRight, LucideArrowUpRight, LucideCamera, LucideChevronRight,
   LucideCombine, LucideDownload, LucideFileImage, LucideFiles, LucideFileText, LucideFolder,
@@ -456,6 +457,8 @@ export class App implements OnDestroy {
         workerPath: '/assets/tesseract/worker.min.js',
         corePath: '/assets/tesseract/',
         langPath: '/assets/tessdata/4.0.0',
+        // Android strips .gz from bundled assets; Tesseract still detects and decompresses gzip by its header.
+        gzip: Capacitor.getPlatform() !== 'android',
         logger: message => {
           if (message.status === 'recognizing text') this.ocrProgress.set(Math.round(message.progress * 100));
         }

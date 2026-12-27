@@ -14,6 +14,25 @@ npm start
 
 Ouvrir ensuite `http://localhost:4200`.
 
+## Application Android hors connexion
+
+Le projet Android Capacitor embarque le frontend et ses ressources (OCR, OpenCV et PDF) dans l’APK. L’application utilise l’espace local du téléphone hors connexion. La connexion à un compte et les fonctions qui dépendent de l’API ne sont pas configurées pour l’APK, car aucune URL de serveur mobile n’a été fournie.
+
+Prérequis : Node.js 24 LTS, JDK 21 et Android SDK avec la plateforme API 37 (l’APK fonctionne sur Android 8/API 26 et versions ultérieures), installé via Android Studio ou les outils en ligne de commande. Depuis la racine du dépôt :
+
+```powershell
+cd frontend
+npm install
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+$env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+npm run android:icons
+npm run android:apk
+```
+
+L’APK de débogage prêt à installer est généré dans `frontend/android/app/build/outputs/apk/debug/app-debug.apk`. Pour l’installer sur un téléphone Android, transférer ce fichier puis autoriser l’installation d’applications provenant de cette source. Cet APK est destiné aux tests et à l’installation directe; une publication sur Google Play nécessite une signature de production.
+
+Le téléchargement public et le code source sont disponibles sur [GitHub](https://github.com/Superknd/Kaly). Kaly a été créé par [Hamady Kinda](https://github.com/Superknd). La dernière version Android peut être [téléchargée directement](https://github.com/Superknd/Kaly/releases/latest/download/Kaly-Android-Offline.apk).
+
 ## Fonctions implémentées
 
 - Tableau de bord Kaly et navigation responsive.

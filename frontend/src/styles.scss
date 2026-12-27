@@ -602,6 +602,12 @@ body::after {
   max-width: 440px;
 }
 
+.support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .support-card .button svg {
   height: 15px;
   width: 15px;
@@ -630,6 +636,20 @@ body::after {
   color: #319b70;
   height: 16px;
   width: 16px;
+}
+
+.support-author a {
+  align-items: center;
+  color: #356ae6;
+  display: inline-flex;
+  font-weight: 600;
+  gap: 4px;
+  text-decoration: none;
+}
+
+.support-author a svg {
+  height: 13px;
+  width: 13px;
 }
 
 @media (max-width: 640px) {
